@@ -95,17 +95,23 @@ class CodeDeltaAnalyzer:
                 f"Commit '{commit_sha}' was not found in '{self.repo_path}'."
             ) from exc
 
+        is_root_commit = not commit.parents
         if commit.parents:
             diffs = commit.parents[0].diff(commit, create_patch=False)
         else:
-            # Root commit has no parent; diff against NULL_TREE in reverse to get 'A'
-            diffs = commit.diff(NULL_TREE, create_patch=False, R=True)
+            # Diffing a root commit against NULL_TREE compares commit -> empty tree,
+            # so every initial file appears as 'D' unless explicitly mapped to 'A'.
+            diffs = commit.diff(NULL_TREE, create_patch=False)
 
         stats_files = commit.stats.files
         file_deltas: list[FileDelta] = []
 
         for diff in diffs:
-            change_type = self._parse_change_type(diff.change_type)
+            change_type = (
+                ChangeType.ADDED
+                if is_root_commit
+                else self._parse_change_type(diff.change_type)
+            )
             file_path = diff.b_path or diff.a_path
             if not file_path:
                 continue
