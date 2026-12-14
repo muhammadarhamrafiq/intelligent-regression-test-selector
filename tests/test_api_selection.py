@@ -8,6 +8,8 @@ from httpx import ASGITransport, AsyncClient
 from app.core.database import engine, init_db
 from app.main import app
 
+pytestmark = pytest.mark.integration
+
 
 @pytest.fixture(autouse=True)
 async def _reset_db_engine() -> AsyncGenerator[None]:

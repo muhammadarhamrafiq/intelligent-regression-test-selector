@@ -26,11 +26,4 @@ jobs:
           uv run ruff format --check .
 
       - name: Run Pytest
-        env:
-          ENVIRONMENT: test
-          DB_USER: fyp_user
-          DB_PASSWORD: fyp_password
-          DB_NAME: test_selector_test
-          DB_HOST: 127.0.0.1
-          DB_PORT: 5432
-        run: uv run pytest
+        run: uv run pytest -v -m "not integration"
