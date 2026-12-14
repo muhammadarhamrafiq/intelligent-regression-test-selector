@@ -6,12 +6,16 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.pool import NullPool
 
 from app.core.settings import settings
 
+is_test = settings.ENVIRONMENT == "test"
+
 engine = create_async_engine(
     settings.DATABASE_URL,
-    pool_pre_ping=True,
+    pool_pre_ping=not is_test,
+    poolclass=NullPool if is_test else None,
     echo=(settings.ENVIRONMENT == "local"),
 )
 
