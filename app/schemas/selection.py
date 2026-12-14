@@ -20,7 +20,8 @@ class SelectTestsRequest(BaseModel):
         default=1,
         ge=0,
         le=10,
-        description="Maximum normalized directory tree distance for static boundary inclusion",
+        description="Maximum normalized directory tree"
+        " distance for static boundary inclusion",
     )
 
 
