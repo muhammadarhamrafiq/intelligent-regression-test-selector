@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Change-Aware Intelligent Regression Test Selector</title>
+  <style>
+    :root {
+      --bg: #f3f5f9;
+      --surface: #ffffff;
+      --subtle: #f7f8fb;
+      --border: #dde2ec;
+      --text: #16213a;
+      --muted: #5b667d;
+      --accent: #2f55d4;
+      --accent-soft: #e9eefc;
+      --on-accent: #ffffff;
+      --green: #0b7a5c;
+      --green-soft: #e2f4ee;
+      --amber: #8f5b00;
+      --amber-soft: #fcf0d6;
+      --red: #b42332;
+      --red-soft: #fce8ea;
+      --pruned-soft: #eceff4;
+      --radius: 10px;
+      --mono: ui-monospace, "Cascadia Code", SFMono-Regular, Menlo, Consolas, monospace;
+      color-scheme: light;
+    }
+    :root[data-theme="dark"] {
+      --bg: #0d1322;
+      --surface: #151d30;
+      --subtle: #1a2338;
+      --border: #2a3650;
+      --text: #edf0f7;
+      --muted: #9da8bf;
+      --accent: #8aa6ff;
+      --accent-soft: #212e55;
+      --on-accent: #0d1322;
+      --green: #4fd1a8;
+      --green-soft: #12362f;
+      --amber: #f0b955;
+      --amber-soft: #3a2e14;
+      --red: #ff8b95;
+      --red-soft: #3d1c25;
+      --pruned-soft: #212b42;
+      color-scheme: dark;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    [hidden] { display: none !important; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 15px;
+      line-height: 1.5;
+    }
+    .container { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
+
+    /* Header */
+    .topbar { background: var(--surface); border-bottom: 1px solid var(--border); }
+    .topbar .container {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 16px; padding-top: 20px; padding-bottom: 20px;
+    }
+    h1 { font-size: 1.5rem; line-height: 1.25; letter-spacing: -0.015em; }
+    .subtitle { color: var(--muted); margin-top: 4px; }
+    .top-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+    main.container { padding-top: 24px; padding-bottom: 40px; display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
+
+    /* Shared components */
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+    .card-head {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 10px; padding: 16px 20px; border-bottom: 1px solid var(--border);
+    }
+    .card-body { padding: 20px; }
+    h2 { font-size: 1.05rem; }
+    .hint { color: var(--muted); font-size: 0.85rem; }
+
+    button, .btn {
+      font: inherit; font-size: 0.875rem; font-weight: 600;
+      border-radius: 7px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text);
+      padding: 8px 14px; cursor: pointer; text-decoration: none; display: inline-block;
+    }
+    button:hover, .btn:hover { border-color: var(--accent); }
+    button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); height: 42px; padding: 0 22px; }
+    button:disabled { opacity: 0.6; cursor: wait; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    .pill {
+      display: inline-block; padding: 2px 10px; border-radius: 999px;
+      font-size: 0.76rem; font-weight: 600; white-space: nowrap;
+    }
+    .pill.green { background: var(--green-soft); color: var(--green); }
+    .pill.gray { background: var(--pruned-soft); color: var(--muted); }
+    .pill.amber { background: var(--amber-soft); color: var(--amber); }
+    .pill.blue { background: var(--accent-soft); color: var(--accent); }
+
+    /* Pipeline: a real sequence, so it is numbered */
+    .pipeline { list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); }
+    .stage { padding: 16px 20px; border-left: 1px solid var(--border); }
+    .stage:first-child { border-left: 0; }
+    .stage-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .step-no {
+      width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+      background: var(--accent); color: var(--on-accent); font-size: 0.8rem; font-weight: 700;
+    }
+    .stage strong { display: block; font-size: 0.92rem; }
+    .stage.planned .step-no { background: transparent; color: var(--muted); border: 1.5px dashed var(--muted); }
+    .stage.planned strong { color: var(--muted); }
+
+    /* Form */
+    .form-grid {
+      display: grid; grid-template-columns: 2.4fr 1fr 0.9fr auto;
+      gap: 14px; align-items: end; padding: 20px;
+    }
+    label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 6px; }
+    input {
+      width: 100%; height: 42px; padding: 0 12px;
+      background: var(--subtle); color: var(--text);
+      border: 1px solid var(--border); border-radius: 7px;
+      font-family: var(--mono); font-size: 0.85rem;
+    }
+
+    .error-banner {
+      background: var(--red-soft); color: var(--red); border: 1px solid var(--red);
+      border-radius: var(--radius); padding: 12px 16px; font-weight: 500;
+    }
+    .empty { padding: 32px 20px; text-align: center; color: var(--muted); }
+
+    /* Results */
+    #resultsSection { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
+    .summary { padding: 24px 20px; }
+    .headline { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 16px; }
+    .headline .big { font-size: 3rem; font-weight: 700; line-height: 1; color: var(--green); font-variant-numeric: tabular-nums; }
+    .headline p { font-size: 1.05rem; }
+
+    /* Test map: one block per test file */
+    .test-map { display: flex; flex-wrap: wrap; gap: 4px; margin: 20px 0 10px; }
+    .cell { flex: 1 1 14px; max-width: 46px; height: 30px; border-radius: 4px; }
+    .cell.on { background: var(--accent); }
+    .cell.off { border: 1.5px solid var(--border); background: var(--pruned-soft); }
+    .legend { display: flex; gap: 18px; font-size: 0.83rem; color: var(--muted); }
+    .legend span::before {
+      content: ""; display: inline-block; width: 11px; height: 11px;
+      border-radius: 3px; margin-right: 6px; background: var(--accent);
+    }
+    .legend span.off::before { background: var(--pruned-soft); border: 1.5px solid var(--border); }
+
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--border); }
+    .stat { padding: 14px 20px; border-left: 1px solid var(--border); }
+    .stat:first-child { border-left: 0; }
+    .stat b { display: block; font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+    .stat span { color: var(--muted); font-size: 0.85rem; }
+
+    .command { display: flex; align-items: center; gap: 12px; padding: 0 20px 20px; }
+    .command code {
+      flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap;
+      background: #101828; color: #7ee2bd; border-radius: 7px;
+      padding: 11px 14px; font-family: var(--mono); font-size: 0.85rem;
+    }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    th, td { text-align: left; padding: 11px 20px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { background: var(--subtle); color: var(--muted); font-size: 0.8rem; font-weight: 600; white-space: nowrap; }
+    tbody tr:last-child td { border-bottom: 0; }
+    .mono { font-family: var(--mono); font-size: 0.82rem; overflow-wrap: anywhere; }
+    .nowrap { white-space: nowrap; }
+    .add { color: var(--green); }
+    .del { color: var(--red); }
+    .muted { color: var(--muted); }
+
+    .filters { display: flex; gap: 6px; }
+    .filters button { padding: 5px 12px; font-size: 0.82rem; }
+    .filters button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
+    @media (max-width: 860px) {
+      .container { padding: 0 16px; }
+      .form-grid { grid-template-columns: 1fr; }
+      .pipeline { grid-template-columns: 1fr 1fr; }
+      .stage:nth-child(odd) { border-left: 0; }
+      .stage:nth-child(n+3) { border-top: 1px solid var(--border); }
+      .command { flex-direction: column; align-items: stretch; }
+      th, td { padding: 10px 14px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container">
+      <div>
+        <h1>Change-Aware Intelligent Regression Test Selector</h1>
+        <p class="subtitle">Runs only the tests that a code change can affect, and records every decision.</p>
+      </div>
+      <div class="top-actions">
+        <span class="pill green">Phase 1A engine active</span>
+        <button type="button" id="themeBtn">Dark mode</button>
+        <a class="btn" href="/docs" target="_blank" rel="noopener">API docs</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <ol class="card pipeline" aria-label="Processing pipeline">
+      <li class="stage">
+        <div class="stage-top"><span class="step-no">1</span><span class="pill green">Live</span></div>
+        <strong>Code delta analyzer</strong>
+        <span class="hint">GitPython diff, churn and file classification</span>
+      </li>
+      <li class="stage">
+        <div class="stage-top"><span class="step-no">2</span><span class="pill green">Live</span></div>
+        <strong>Static boundary filter</strong>
+        <span class="hint">Directory distance (LCA) and file name affinity</span>
+      </li>
+      <li class="stage">
+        <div class="stage-top"><span class="step-no">3</span><span class="pill green">Live</span></div>
+        <strong>FastAPI + PostgreSQL</strong>
+        <span class="hint">Async persistence and CI command builder</span>
+      </li>
+      <li class="stage planned">
+        <div class="stage-top"><span class="step-no">4</span><span class="pill gray">Phase 1B</span></div>
+        <strong>ML ranker + knapsack</strong>
+        <span class="hint">XGBoost fault score and time budget solver</span>
+      </li>
+    </ol>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Analyze a commit</h2>
+        <span class="hint">A distance of 0 keeps the test boundary strictest.</span>
+      </div>
+      <form id="analyzeForm" class="form-grid">
+        <div>
+          <label for="repoPath">Git repository path</label>
+          <input id="repoPath" type="text" value="/home/arham/BS/FYP/demo-ecommerce-repo" required />
+        </div>
+        <div>
+          <label for="commitSha">Commit SHA or ref</label>
+          <input id="commitSha" type="text" value="HEAD" required />
+        </div>
+        <div>
+          <label for="maxDist">Max directory distance</label>
+          <input id="maxDist" type="number" min="0" max="10" value="0" required />
+        </div>
+        <button id="submitBtn" class="primary" type="submit">Analyze commit</button>
+      </form>
+    </section>
+
+    <div id="errorBox" class="error-banner" role="alert" hidden></div>
+
+    <div id="emptyState" class="card empty">
+      Choose a repository and commit, then select <b>Analyze commit</b> to see which tests need to run.
+    </div>
+
+    <div id="resultsSection" aria-live="polite" hidden>
+      <section class="card">
+        <div class="card-head">
+          <h2>Selection result</h2>
+          <span id="fallbackBadge" class="pill amber" hidden>Full-suite fallback triggered</span>
+        </div>
+        <div class="summary">
+          <div class="headline">
+            <span id="kpiReduction" class="big">0%</span>
+            <p>smaller test suite for this commit</p>
+          </div>
+          <div id="testMap" class="test-map" role="img"></div>
+          <div class="legend"><span>Selected</span><span class="off">Pruned</span></div>
+        </div>
+        <div class="stats">
+          <div class="stat"><b id="kpiTotal">0</b><span>Tests discovered</span></div>
+          <div class="stat"><b id="kpiSelected">0</b><span>Tests selected</span></div>
+          <div class="stat"><b id="kpiPruned">0</b><span>Tests pruned</span></div>
+        </div>
+        <div class="card-head" style="border-top:1px solid var(--border); border-bottom:0;">
+          <h2>CI command</h2>
+        </div>
+        <div class="command">
+          <code id="pytestCmd">pytest</code>
+          <button type="button" id="copyBtn">Copy command</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2>Changed files</h2>
+            <p class="hint"><span id="commitMsg"></span></p>
+          </div>
+          <span id="commitMeta" class="pill blue"></span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>File</th><th>Change type</th><th>Lines changed</th></tr></thead>
+            <tbody id="changedFilesBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Test decisions</h2>
+          <div class="filters" role="group" aria-label="Filter tests">
+            <button type="button" data-filter="all" aria-pressed="true">All</button>
+            <button type="button" data-filter="selected" aria-pressed="false">Selected</button>
+            <button type="button" data-filter="pruned" aria-pressed="false">Pruned</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Test file</th><th>Decision</th><th>Reason</th></tr></thead>
+            <tbody id="testsBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>Evaluation history</h2>
+          <p class="hint">Last 10 runs saved in PostgreSQL (<code>commit_analyses</code>)</p>
+        </div>
+        <button type="button" id="refreshBtn">Refresh</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>ID</th><th>Commit</th><th>Message</th><th>Selected / total</th><th>Reduction</th><th>Fallback</th></tr>
+          </thead>
+          <tbody id="historyBody">
+            <tr><td colspan="6" class="muted">Loading saved runs...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    // Escape server text (commit messages, paths) before putting it into HTML
+    const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+    const messageRow = (cols, text) => `<tr><td colspan="${cols}" class="muted">${esc(text)}</td></tr>`;
+
+    // Theme (light is easier to read on a projector)
+    function setTheme(theme) {
+      document.documentElement.dataset.theme = theme;
+      $("themeBtn").textContent = theme === "dark" ? "Light mode" : "Dark mode";
+      try { localStorage.setItem("theme", theme); } catch (e) {}
+    }
+    let savedTheme = "light";
+    try { savedTheme = localStorage.getItem("theme") || "light"; } catch (e) {}
+    setTheme(savedTheme);
+    $("themeBtn").addEventListener("click", () =>
+      setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
+
+    function showError(msg) {
+      $("errorBox").textContent = msg;
+      $("errorBox").hidden = false;
+    }
+
+    $("copyBtn").addEventListener("click", async () => {
+      const btn = $("copyBtn");
+      try {
+        await navigator.clipboard.writeText($("pytestCmd").textContent);
+        btn.textContent = "Copied";
+      } catch (e) {
+        btn.textContent = "Copy failed";
+      }
+      setTimeout(() => (btn.textContent = "Copy command"), 1500);
+    });
+
+    // Test decision filters
+    let currentFilter = "all";
+    function applyFilter() {
+      document.querySelectorAll("#testsBody tr[data-kind]").forEach((row) => {
+        row.hidden = currentFilter !== "all" && row.dataset.kind !== currentFilter;
+      });
+    }
+    document.querySelectorAll("[data-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        currentFilter = btn.dataset.filter;
+        document.querySelectorAll("[data-filter]").forEach((b) =>
+          b.setAttribute("aria-pressed", String(b === btn)));
+        applyFilter();
+      });
+    });
+
+    async function loadHistory() {
+      const tbody = $("historyBody");
+      try {
+        const res = await fetch("/api/v1/analyses?limit=10");
+        if (!res.ok) throw new Error(res.status);
+        const rows = await res.json();
+        if (!rows.length) {
+          tbody.innerHTML = messageRow(6, "No runs saved yet. Analyze a commit above.");
+          return;
+        }
+        tbody.innerHTML = rows.map((r) => `
+          <tr>
+            <td class="mono">#${esc(r.analysis_id)}</td>
+            <td class="mono">${esc(r.short_hash)}</td>
+            <td>${esc(r.commit_message)}</td>
+            <td class="nowrap">${esc(r.selected_tests_count)} / ${esc(r.total_discovered_tests)}</td>
+            <td class="add"><b>${esc(r.reduction_percentage)}%</b></td>
+            <td>${r.fallback_triggered ? '<span class="pill amber">Yes</span>' : "No"}</td>
+          </tr>`).join("");
+      } catch (e) {
+        console.error(e);
+        tbody.innerHTML = messageRow(6, "Could not load history. Check that the FastAPI server and database are running, then select Refresh.");
+      }
+    }
+    $("refreshBtn").addEventListener("click", loadHistory);
+
+    function renderResults(data) {
+      $("kpiTotal").textContent = data.total_discovered_tests;
+      $("kpiSelected").textContent = data.selected_tests_count;
+      $("kpiPruned").textContent = data.pruned_tests_count;
+      $("kpiReduction").textContent = `${data.reduction_percentage}%`;
+      $("pytestCmd").textContent = data.recommended_pytest_command;
+      $("commitMeta").textContent = `${data.short_hash} by ${data.author_name}`;
+      $("commitMsg").textContent = data.commit_message;
+      $("fallbackBadge").hidden = !data.fallback_triggered;
+
+      $("testMap").innerHTML = [
+        ...data.selected_tests.map((t) => `<span class="cell on" title="${esc(t.test_path)} (selected)"></span>`),
+        ...data.pruned_tests.map((p) => `<span class="cell off" title="${esc(p)} (pruned)"></span>`),
+      ].join("");
+      $("testMap").setAttribute("aria-label",
+        `${data.selected_tests_count} tests selected, ${data.pruned_tests_count} pruned`);
+
+      $("changedFilesBody").innerHTML = data.changed_files.map((f) => `
+        <tr>
+          <td class="mono">${esc(f.file_path)}</td>
+          <td>${esc(f.change_type)}</td>
+          <td class="mono nowrap"><span class="add">+${esc(f.insertions)}</span> / <span class="del">-${esc(f.deletions)}</span></td>
+        </tr>`).join("") || messageRow(3, "No changed files in this commit.");
+
+      $("testsBody").innerHTML = [
+        ...data.selected_tests.map((t) => `
+          <tr data-kind="selected">
+            <td class="mono">${esc(t.test_path)}</td>
+            <td><span class="pill green">Selected</span></td>
+            <td>${esc(t.selection_reason)}</td>
+          </tr>`),
+        ...data.pruned_tests.map((p) => `
+          <tr data-kind="pruned">
+            <td class="mono muted">${esc(p)}</td>
+            <td><span class="pill gray">Pruned</span></td>
+            <td class="muted">Outside module boundary</td>
+          </tr>`),
+      ].join("") || messageRow(3, "No tests were found in this repository.");
+      applyFilter();
+
+      $("emptyState").hidden = true;
+      $("resultsSection").hidden = false;
+    }
+
+    $("analyzeForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("errorBox").hidden = true;
+      const btn = $("submitBtn");
+      btn.disabled = true;
+      btn.textContent = "Analyzing...";
+
+      // Hide the old result so it is never mistaken for the new one
+      $("resultsSection").hidden = true;
+      $("emptyState").hidden = false;
+
+      try {
+        const res = await fetch("/api/v1/select-tests", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            repo_path: $("repoPath").value.trim(),
+            commit_sha: $("commitSha").value.trim(),
+            max_directory_distance: Number($("maxDist").value),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          // FastAPI validation errors (422) send "detail" as a list
+          const detail = Array.isArray(data.detail)
+            ? data.detail.map((d) => d.msg).join(", ")
+            : data.detail;
+          showError(detail || "Could not analyze this commit.");
+          return;
+        }
+        renderResults(data);
+        await loadHistory();
+      } catch (err) {
+        console.error(err);
+        showError("Could not get a valid response from the FastAPI server. Check that it is running.");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Analyze commit";
+      }
+    });
+
+    loadHistory();
+  </script>
+</body>
+</html>
